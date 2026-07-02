@@ -202,6 +202,7 @@ Every error response has the same shape:
 
 | Method | Path | Purpose |
 | :-- | :-- | :-- |
+| GET | `/api/v1/profiles` | List all profiles with summary stats (powers the Task 2 dashboard; not in the original endpoint list, added as a necessary extension) |
 | POST | `/api/v1/profiles` | Register a business profile |
 | GET | `/api/v1/profiles/{uuid}` | Profile + summary stats |
 | POST | `/api/v1/profiles/{uuid}/run` | Run the full 3-agent pipeline (synchronous) |

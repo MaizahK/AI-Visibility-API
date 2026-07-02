@@ -23,6 +23,19 @@ def _get_profile_or_404(profile_uuid: str) -> BusinessProfile:
     return profile
 
 
+@profiles_bp.get("")
+def list_profiles():
+    """List all registered business profiles with summary stats.
+
+    Not part of the assessment's prescribed endpoint list, but required to
+    power the Task 2 dashboard/home view (list of all profiles) -- added as
+    a reasonable, additive extension per the brief's "you may add additional
+    endpoints/models as you see fit" allowance.
+    """
+    profiles = BusinessProfile.query.order_by(BusinessProfile.created_at.desc()).all()
+    return jsonify({"profiles": [p.to_dict_with_stats() for p in profiles]}), 200
+
+
 @profiles_bp.post("")
 def create_profile():
     try:

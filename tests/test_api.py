@@ -18,6 +18,16 @@ def _create_profile(client):
     return resp.get_json()
 
 
+def test_list_profiles(client):
+    _create_profile(client)
+    _create_profile(client)
+    resp = client.get("/api/v1/profiles")
+    assert resp.status_code == 200
+    body = resp.get_json()
+    assert len(body["profiles"]) == 2
+    assert "stats" in body["profiles"][0]
+
+
 def test_create_profile(client):
     body = _create_profile(client)
     assert body["name"] == "Frase"
