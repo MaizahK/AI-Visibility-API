@@ -1,0 +1,53 @@
+from app.extensions import db
+from app.models.base import gen_uuid, utcnow
+
+
+class DiscoveredQuery(db.Model):
+    __tablename__ = "discovered_queries"
+
+    uuid = db.Column(db.String(36), primary_key=True, default=gen_uuid)
+    profile_uuid = db.Column(
+        db.String(36), db.ForeignKey("business_profiles.uuid"), nullable=False, index=True
+    )
+    run_uuid = db.Column(
+        db.String(36), db.ForeignKey("pipeline_runs.uuid"), nullable=True, index=True
+    )
+
+    query_text = db.Column(db.Text, nullable=False)
+    intent_type = db.Column(db.String(32), nullable=False, default="informational")
+    # informational | comparison | transactional | navigational
+
+    estimated_search_volume = db.Column(db.Integer, nullable=False, default=0)
+    competitive_difficulty = db.Column(db.Integer, nullable=False, default=50)  # 0-100
+    opportunity_score = db.Column(db.Float, nullable=False, default=0.0, index=True)  # 0-1
+
+    domain_visible = db.Column(db.Boolean, nullable=False, default=False)
+    visibility_position = db.Column(db.Integer, nullable=True)
+    visibility_status = db.Column(db.String(16), nullable=False, default="unknown")
+    # visible | not_visible | unknown
+    visibility_reasoning = db.Column(db.Text, nullable=True)
+
+    discovered_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    recommendations = db.relationship(
+        "ContentRecommendation", backref="source_query", lazy="dynamic", cascade="all, delete-orphan"
+    )
+
+    def to_dict(self) -> dict:
+        return {
+            "query_uuid": self.uuid,
+            "profile_uuid": self.profile_uuid,
+            "run_uuid": self.run_uuid,
+            "query_text": self.query_text,
+            "intent_type": self.intent_type,
+            "estimated_search_volume": self.estimated_search_volume,
+            "competitive_difficulty": self.competitive_difficulty,
+            "opportunity_score": round(self.opportunity_score, 4),
+            "domain_visible": self.domain_visible,
+            "visibility_position": self.visibility_position,
+            "visibility_status": self.visibility_status,
+            "visibility_reasoning": self.visibility_reasoning,
+            "discovered_at": self.discovered_at.isoformat(),
+            "updated_at": self.updated_at.isoformat(),
+        }

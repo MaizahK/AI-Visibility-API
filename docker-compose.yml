@@ -1,0 +1,14 @@
+services:
+  api:
+    build: .
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////data/dev.db
+    volumes:
+      - api_data:/data
+
+volumes:
+  api_data:
