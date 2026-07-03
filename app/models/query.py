@@ -20,6 +20,10 @@ class DiscoveredQuery(db.Model):
     estimated_search_volume = db.Column(db.Integer, nullable=False, default=0)
     competitive_difficulty = db.Column(db.Integer, nullable=False, default=50)  # 0-100
     opportunity_score = db.Column(db.Float, nullable=False, default=0.0, index=True)  # 0-1
+    # Chronological opportunity_score snapshots (oldest first), one entry added per
+    # discovery/recheck scoring pass. Powers the sparkline on the frontend query table.
+    # Capped at MAX_SCORE_HISTORY entries (see below) so it can't grow unbounded.
+    score_history = db.Column(db.JSON, nullable=False, default=list)
 
     domain_visible = db.Column(db.Boolean, nullable=False, default=False)
     visibility_position = db.Column(db.Integer, nullable=True)
@@ -44,6 +48,7 @@ class DiscoveredQuery(db.Model):
             "estimated_search_volume": self.estimated_search_volume,
             "competitive_difficulty": self.competitive_difficulty,
             "opportunity_score": round(self.opportunity_score, 4),
+            "score_history": [round(s, 4) for s in (self.score_history or [])],
             "domain_visible": self.domain_visible,
             "visibility_position": self.visibility_position,
             "visibility_status": self.visibility_status,

@@ -80,9 +80,14 @@ def test_full_pipeline_flow(client):
     assert len(runs_resp.get_json()["runs"]) == 1
 
     query_uuid = queries_body["queries"][0]["query_uuid"]
+    assert queries_body["queries"][0]["score_history"] == [queries_body["queries"][0]["opportunity_score"]]
+
     recheck_resp = client.post(f"/api/v1/queries/{query_uuid}/recheck")
     assert recheck_resp.status_code == 200
-    assert recheck_resp.get_json()["query_uuid"] == query_uuid
+    recheck_body = recheck_resp.get_json()
+    assert recheck_body["query_uuid"] == query_uuid
+    assert len(recheck_body["score_history"]) == 2
+    assert recheck_body["score_history"][-1] == recheck_body["opportunity_score"]
 
 
 def test_recheck_unknown_query_returns_404(client):

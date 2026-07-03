@@ -19,6 +19,7 @@ from app.services.search_data import SearchDataProvider
 logger = logging.getLogger("app.services.pipeline")
 
 GAP_QUERY_LIMIT_FOR_RECOMMENDATIONS = 8
+MAX_SCORE_HISTORY = 20
 
 
 class _RunLoggerAdapter(logging.LoggerAdapter):
@@ -95,6 +96,7 @@ class PipelineOrchestrator:
                     visibility_position=visibility["visibility_position"],
                     visibility_status="visible" if visibility["domain_visible"] else "not_visible",
                     visibility_reasoning=visibility["reasoning"],
+                    score_history=[opportunity_score],
                 )
                 db.session.add(row)
                 scored_rows.append(row)
@@ -171,6 +173,7 @@ class PipelineOrchestrator:
         query.estimated_search_volume = metrics["estimated_search_volume"]
         query.competitive_difficulty = metrics["competitive_difficulty"]
         query.opportunity_score = opportunity_score
+        query.score_history = ((query.score_history or []) + [opportunity_score])[-MAX_SCORE_HISTORY:]
         query.domain_visible = visibility["domain_visible"]
         query.visibility_position = visibility["visibility_position"]
         query.visibility_status = "visible" if visibility["domain_visible"] else "not_visible"

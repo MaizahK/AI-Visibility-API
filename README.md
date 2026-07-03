@@ -134,7 +134,7 @@ This means a single bad LLM response never takes down the whole pipeline run -- 
 | :-- | :-- |
 | `BusinessProfile` | UUID PK, `competitors` as JSON list, `to_dict_with_stats()` computes total queries / avg opportunity score / last run status on read (no denormalised counters to keep in sync) |
 | `PipelineRun` | tracks `status` (`running` / `completed` / `partial` / `failed`), per-run counts, `tokens_used`, `error_message` |
-| `DiscoveredQuery` | FK to both profile and run (a query "belongs" to the run that discovered it, but is queried by profile for the main listing endpoint); `visibility_status` is a denormalised enum (`visible`/`not_visible`) derived from `domain_visible` at write time, purely so the `?status=` filter can use a plain equality index instead of a boolean+null combination |
+| `DiscoveredQuery` | FK to both profile and run (a query "belongs" to the run that discovered it, but is queried by profile for the main listing endpoint); `visibility_status` is a denormalised enum (`visible`/`not_visible`) derived from `domain_visible` at write time, purely so the `?status=` filter can use a plain equality index instead of a boolean+null combination; `score_history` (JSON list of floats, capped at 20 entries) is appended to on every discovery/recheck scoring pass and powers the sparkline on the frontend query table |
 | `ContentRecommendation` | FK to profile, optionally to a single primary `query_uuid` (the API spec models one recommendation -> one query; the LLM can target multiple gap queries per recommendation, so we store the full set on generation but persist the primary one as `target_query_uuid` to match the spec's shape) |
 
 All PKs are UUID strings (not auto-increment ints) so IDs are safe to expose in URLs and are
@@ -255,6 +255,7 @@ throughout this file.
 pytest
 ```
 
-19 tests: pure-function tests for the opportunity formula, agent tests against a fake
+21 tests: pure-function tests for the opportunity formula, agent tests against a fake
 Anthropic client (valid tool-call parsing + malformed-response fallback, no network calls),
-and end-to-end API tests running the full pipeline in mock mode.
+end-to-end API tests running the full pipeline in mock mode (including score history growing
+across rechecks), and an orchestrator test covering the score-history cap.
