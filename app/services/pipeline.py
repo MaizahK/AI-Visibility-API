@@ -21,6 +21,14 @@ logger = logging.getLogger("app.services.pipeline")
 GAP_QUERY_LIMIT_FOR_RECOMMENDATIONS = 8
 
 
+class _RunLoggerAdapter(logging.LoggerAdapter):
+    """Prefixes every log line with the pipeline run's UUID as a correlation ID,
+    so a run's discovery/scoring/recommendation log lines can be grepped together."""
+
+    def process(self, msg, kwargs):
+        return f"[run={self.extra['run_uuid']}] {msg}", kwargs
+
+
 class PipelineOrchestrator:
     def __init__(self, config):
         mock_mode = config["AI_MOCK_MODE"]
@@ -38,6 +46,7 @@ class PipelineOrchestrator:
         db.session.add(run)
         db.session.commit()
 
+        run_logger = _RunLoggerAdapter(logger, {"run_uuid": run.uuid})
         tokens_total = 0
         profile_dict = profile.to_dict()
 
@@ -46,7 +55,7 @@ class PipelineOrchestrator:
             queries, tokens = self.discovery_agent.discover(profile_dict)
             tokens_total += tokens
         except Exception as exc:  # total discovery failure is fatal for the run
-            logger.exception("Discovery agent failed for profile %s", profile.uuid)
+            run_logger.exception("Discovery agent failed for profile %s", profile.uuid)
             run.status = "failed"
             run.error_message = f"discovery_failed: {exc}"
             run.completed_at = utcnow()
@@ -90,7 +99,7 @@ class PipelineOrchestrator:
                 db.session.add(row)
                 scored_rows.append(row)
             except Exception as exc:
-                logger.warning("Skipping query %r after scoring failure: %s", q["query_text"], exc)
+                run_logger.warning("Skipping query %r after scoring failure: %s", q["query_text"], exc)
                 continue
 
         db.session.commit()
@@ -112,7 +121,7 @@ class PipelineOrchestrator:
             recommendations, tokens = self.recommendation_agent.recommend(profile_dict, gap_dicts)
             tokens_total += tokens
         except Exception as exc:
-            logger.warning("Recommendation agent failed entirely for run %s: %s", run.uuid, exc)
+            run_logger.warning("Recommendation agent failed entirely: %s", exc)
 
         for rec in recommendations:
             target_uuids = rec.get("target_query_uuids") or []

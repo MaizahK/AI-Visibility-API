@@ -214,6 +214,20 @@ Every error response has the same shape:
 `GET .../queries` supports `?min_score=`, `?status=visible|not_visible|unknown`,
 `?page=`, `?per_page=`.
 
+## Bonus items implemented
+
+- **Rate limiting** on `POST /profiles/{uuid}/run` (5/minute per client, Flask-Limiter).
+- **Request/response validation** via marshmallow (`ProfileCreateSchema`, `QueryFilterSchema`).
+- **Unit tests for agent logic with mocked LLM responses** (`tests/test_agents.py`, no network).
+- **Structured logging with a correlation ID per pipeline run** -- `PipelineOrchestrator.run()`
+  wraps the module logger in a `_RunLoggerAdapter` that prefixes every discovery/scoring/
+  recommendation log line for that run with `[run=<uuid>]`, so a single run's log lines
+  (including partial-failure warnings for individual queries) can be grepped together.
+- **Docker Compose** (`docker-compose.yml` + `Dockerfile`, gunicorn in the container).
+
+Not implemented: async execution + status polling (see below), and a Loom walkthrough
+(no screen-recording capability in this environment).
+
 ## Tradeoffs & what's not done
 
 - **Synchronous pipeline execution.** The assessment explicitly allows this ("you do not need
@@ -226,6 +240,14 @@ Every error response has the same shape:
 - **Rate limiting** is in place on `/run` (5/min, in-memory store) as a bonus item; it is not
   applied to the read endpoints since they're not costly to serve.
 - **No auth layer**, per the assessment's explicit scope.
+
+## AI tools used
+
+Built with Claude Code (Anthropic's CLI agent) for scaffolding, agent/prompt implementation,
+and this README. All architectural choices (forced-tool-call structured output, mock-mode
+fallback design, the opportunity score formula and its weights, failure-isolation strategy)
+were directed and reviewed rather than accepted blindly -- see the reasoning documented
+throughout this file.
 
 ## Testing
 
