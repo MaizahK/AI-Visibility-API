@@ -104,3 +104,72 @@ def test_queries_status_filter(client):
     resp = client.get(f"/api/v1/profiles/{profile_uuid}/queries?status=not_visible")
     body = resp.get_json()
     assert all(q["visibility_status"] == "not_visible" for q in body["queries"])
+
+
+def test_query_cited_domains_and_share_of_voice_are_consistent(client):
+    profile = _create_profile(client)
+    profile_uuid = profile["profile_uuid"]
+    client.post(f"/api/v1/profiles/{profile_uuid}/run")
+
+    body = client.get(f"/api/v1/profiles/{profile_uuid}/queries?per_page=50").get_json()
+    for q in body["queries"]:
+        assert isinstance(q["cited_domains"], list)
+        if q["domain_visible"]:
+            assert profile["domain"] in q["cited_domains"]
+            assert q["share_of_voice"] == round(100 / len(q["cited_domains"]))
+        else:
+            assert q["share_of_voice"] == 0
+
+
+def test_insights_endpoint_returns_aggregates_without_fabricating_delta_on_first_run(client):
+    profile = _create_profile(client)
+    profile_uuid = profile["profile_uuid"]
+    client.post(f"/api/v1/profiles/{profile_uuid}/run")
+
+    resp = client.get(f"/api/v1/profiles/{profile_uuid}/insights")
+    assert resp.status_code == 200
+    body = resp.get_json()
+
+    assert body["total_queries"] > 0
+    assert body["total_mentions"] <= body["total_queries"]
+    assert body["total_visible_volume"] <= body["total_search_volume"]
+    assert isinstance(body["top_source_domains"], list)
+    assert isinstance(body["top_brand_entities"], list)
+    # Every tracked domain (target + competitors) should be represented in share_of_voice,
+    # sorted descending, with exactly one entry flagged as "you".
+    domains = {row["domain"] for row in body["share_of_voice"]}
+    assert domains == {profile["domain"], "surferseo.com", "clearscope.io"}
+    pcts = [row["pct"] for row in body["share_of_voice"]]
+    assert pcts == sorted(pcts, reverse=True)
+    assert sum(1 for row in body["share_of_voice"] if row["is_you"]) == 1
+    # Only one completed run exists yet, so there's nothing to compare against.
+    assert body["avg_opportunity_score_delta_pct"] is None
+
+
+def test_insights_delta_is_populated_after_a_second_run(client):
+    profile = _create_profile(client)
+    profile_uuid = profile["profile_uuid"]
+    client.post(f"/api/v1/profiles/{profile_uuid}/run")
+    client.post(f"/api/v1/profiles/{profile_uuid}/run")
+
+    body = client.get(f"/api/v1/profiles/{profile_uuid}/insights").get_json()
+    assert body["avg_opportunity_score_delta_pct"] is not None
+
+
+def test_insights_not_found(client):
+    resp = client.get("/api/v1/profiles/does-not-exist/insights")
+    assert resp.status_code == 404
+
+
+def test_queries_search_filter(client):
+    profile = _create_profile(client)
+    profile_uuid = profile["profile_uuid"]
+    client.post(f"/api/v1/profiles/{profile_uuid}/run")
+
+    all_queries = client.get(f"/api/v1/profiles/{profile_uuid}/queries?per_page=50").get_json()["queries"]
+    needle = all_queries[0]["query_text"][:8]
+
+    resp = client.get(f"/api/v1/profiles/{profile_uuid}/queries?search={needle}")
+    body = resp.get_json()
+    assert len(body["queries"]) >= 1
+    assert all(needle.lower() in q["query_text"].lower() for q in body["queries"])

@@ -96,6 +96,7 @@ class PipelineOrchestrator:
                     visibility_position=visibility["visibility_position"],
                     visibility_status="visible" if visibility["domain_visible"] else "not_visible",
                     visibility_reasoning=visibility["reasoning"],
+                    cited_domains=visibility["cited_domains"],
                     score_history=[opportunity_score],
                 )
                 db.session.add(row)
@@ -178,6 +179,7 @@ class PipelineOrchestrator:
         query.visibility_position = visibility["visibility_position"]
         query.visibility_status = "visible" if visibility["domain_visible"] else "not_visible"
         query.visibility_reasoning = visibility["reasoning"]
+        query.cited_domains = visibility["cited_domains"]
         db.session.commit()
         return query
 

@@ -14,5 +14,6 @@ class QueryFilterSchema(Schema):
     status = fields.String(
         load_default=None, validate=validate.OneOf(["visible", "not_visible", "unknown"])
     )
+    search = fields.String(load_default=None, validate=validate.Length(max=255))
     page = fields.Integer(load_default=1, validate=validate.Range(min=1))
     per_page = fields.Integer(load_default=20, validate=validate.Range(min=1, max=100))

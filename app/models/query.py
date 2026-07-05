@@ -30,6 +30,10 @@ class DiscoveredQuery(db.Model):
     visibility_status = db.Column(db.String(16), nullable=False, default="unknown")
     # visible | not_visible | unknown
     visibility_reasoning = db.Column(db.Text, nullable=True)
+    # Domains (target + competitors + generic reference sites) the scoring agent
+    # simulated as likely cited in the AI-generated answer, most-prominent first.
+    # Powers "Top Source Domains" / "Share of Voice by Competitor" aggregates.
+    cited_domains = db.Column(db.JSON, nullable=False, default=list)
 
     discovered_at = db.Column(db.DateTime, default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
@@ -53,6 +57,17 @@ class DiscoveredQuery(db.Model):
             "visibility_position": self.visibility_position,
             "visibility_status": self.visibility_status,
             "visibility_reasoning": self.visibility_reasoning,
+            "cited_domains": self.cited_domains or [],
+            "share_of_voice": self.share_of_voice,
             "discovered_at": self.discovered_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }
+
+    @property
+    def share_of_voice(self) -> int:
+        """This query's share of voice (0-100): 100 / number of cited domains if the
+        target is visible (an equal-weight split among whoever got cited), else 0."""
+        cited_count = len(self.cited_domains or [])
+        if not self.domain_visible or cited_count == 0:
+            return 0
+        return round(100 / cited_count)

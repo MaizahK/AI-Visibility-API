@@ -6,6 +6,7 @@ from marshmallow import ValidationError
 from app.api.errors import APIError
 from app.extensions import db, limiter
 from app.models import BusinessProfile, ContentRecommendation, DiscoveredQuery, PipelineRun
+from app.services.insights import compute_profile_insights
 from app.services.pipeline import PipelineOrchestrator
 from app.utils.pagination import paginate
 from app.utils.schemas import ProfileCreateSchema, QueryFilterSchema
@@ -93,10 +94,24 @@ def list_queries(profile_uuid: str):
         query = query.filter(DiscoveredQuery.opportunity_score >= filters["min_score"])
     if filters.get("status"):
         query = query.filter(DiscoveredQuery.visibility_status == filters["status"])
+    if filters.get("search"):
+        query = query.filter(DiscoveredQuery.query_text.ilike(f"%{filters['search']}%"))
     query = query.order_by(DiscoveredQuery.opportunity_score.desc())
 
     items, meta = paginate(query, filters["page"], filters["per_page"])
     return jsonify({"queries": [q.to_dict() for q in items], "pagination": meta}), 200
+
+
+@profiles_bp.get("/<profile_uuid>/insights")
+def get_insights(profile_uuid: str):
+    """Aggregate dashboard insights: mentions/volume totals, top source domains,
+    top brand entities, share of voice by competitor, and opportunity score
+    trend. Not part of the assessment's prescribed endpoint list -- added to
+    power the AI Search Visibility dashboard design without fabricating any
+    numbers client-side (see app/services/insights.py for how each figure is
+    derived from real DiscoveredQuery data)."""
+    profile = _get_profile_or_404(profile_uuid)
+    return jsonify(compute_profile_insights(profile)), 200
 
 
 @profiles_bp.get("/<profile_uuid>/recommendations")

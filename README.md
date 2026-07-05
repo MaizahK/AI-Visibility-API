@@ -134,7 +134,7 @@ This means a single bad LLM response never takes down the whole pipeline run -- 
 | :-- | :-- |
 | `BusinessProfile` | UUID PK, `competitors` as JSON list, `to_dict_with_stats()` computes total queries / avg opportunity score / last run status on read (no denormalised counters to keep in sync) |
 | `PipelineRun` | tracks `status` (`running` / `completed` / `partial` / `failed`), per-run counts, `tokens_used`, `error_message` |
-| `DiscoveredQuery` | FK to both profile and run (a query "belongs" to the run that discovered it, but is queried by profile for the main listing endpoint); `visibility_status` is a denormalised enum (`visible`/`not_visible`) derived from `domain_visible` at write time, purely so the `?status=` filter can use a plain equality index instead of a boolean+null combination; `score_history` (JSON list of floats, capped at 20 entries) is appended to on every discovery/recheck scoring pass and powers the sparkline on the frontend query table |
+| `DiscoveredQuery` | FK to both profile and run (a query "belongs" to the run that discovered it, but is queried by profile for the main listing endpoint); `visibility_status` is a denormalised enum (`visible`/`not_visible`) derived from `domain_visible` at write time, purely so the `?status=` filter can use a plain equality index instead of a boolean+null combination; `score_history` (JSON list of floats, capped at 20 entries) is appended to on every discovery/recheck scoring pass and powers the sparkline on the frontend query table; `cited_domains` (JSON list) is the domains Agent 2 simulated as likely cited for this query -- `domain_visible`/`visibility_position` are *derived* from whether/where the target's own domain appears in it, and the same list powers the dashboard's top-source-domains and share-of-voice aggregates (see `app/services/insights.py`) |
 | `ContentRecommendation` | FK to profile, optionally to a single primary `query_uuid` (the API spec models one recommendation -> one query; the LLM can target multiple gap queries per recommendation, so we store the full set on generation but persist the primary one as `target_query_uuid` to match the spec's shape) |
 
 All PKs are UUID strings (not auto-increment ints) so IDs are safe to expose in URLs and are
@@ -172,6 +172,36 @@ The formula is a **pure function** (no DB/LLM access) specifically so it's cheap
 testable in isolation -- see `tests/test_scoring_formula.py` for monotonicity checks on each
 factor.
 
+### Dashboard insights aggregation
+
+The frontend's "AI Search Visibility" dashboard (built to match a supplied Figma design) needs
+figures no single existing endpoint provided -- total mentions, which third-party domains get
+cited most, per-competitor share of voice, an opportunity-score trend. Rather than fabricate
+these client-side, `app/services/insights.py::compute_profile_insights()` derives every one of
+them from real `DiscoveredQuery` rows for the profile:
+
+- **total_mentions / total_search_volume / total_visible_volume** -- straight counts/sums over
+  `domain_visible` and `estimated_search_volume`.
+- **top_source_domains** -- every domain in `cited_domains` across the profile's queries,
+  tallied and ranked, *excluding* the target's own domain and its competitors (so this panel
+  shows genuinely third-party sources -- G2, Reddit, Wikipedia, etc. -- rather than duplicating
+  the brand-entity panel below it).
+- **top_brand_entities** -- the same tally, restricted to *only* the target + its named
+  competitors, with a human-readable name derived from the domain (`clearscope.io` -> `Clearscope`).
+- **share_of_voice** -- for the target and each competitor, the percentage of the profile's
+  queries where that domain appears in `cited_domains`. This is what powers the Share of Voice
+  bar chart, with the target flagged `is_you: true`.
+- **avg_opportunity_score_delta_pct** -- the percentage-point change in average opportunity
+  score between the two most recent runs that actually scored queries. Returns `null` (not a
+  fabricated 0) when there's no prior run to compare against -- the frontend only renders the
+  trend badge when this is non-null.
+
+This is computed in Python over the profile's rows (not SQL aggregation) because the
+interesting fields are JSON arrays and per-profile row counts are small (a few dozen queries) --
+an in-memory pass is simpler than coaxing SQLite's `json_each()` into a portable query. Covered
+by `tests/test_insights.py` with hand-crafted rows pinning down the exact split/percentage math,
+independent of the mock pipeline's randomness.
+
 ### Real third-party data: DataForSEO (optional)
 
 `app/services/search_data.py` calls DataForSEO's `google_ads/search_volume/live` endpoint for
@@ -208,11 +238,12 @@ Every error response has the same shape:
 | POST | `/api/v1/profiles/{uuid}/run` | Run the full 3-agent pipeline (synchronous) |
 | GET | `/api/v1/profiles/{uuid}/runs` | List pipeline run history for a profile |
 | GET | `/api/v1/profiles/{uuid}/queries` | Discovered queries, filterable/paginated |
+| GET | `/api/v1/profiles/{uuid}/insights` | Dashboard aggregates: mentions/volume totals, top source domains, top brand entities, share of voice by competitor, opportunity-score trend (not in the original endpoint list -- added to power the "AI Search Visibility" dashboard design without fabricating any numbers client-side) |
 | GET | `/api/v1/profiles/{uuid}/recommendations` | Content recommendations, grouped by priority |
 | POST | `/api/v1/queries/{uuid}/recheck` | Re-run Agent 2 for a single query |
 
 `GET .../queries` supports `?min_score=`, `?status=visible|not_visible|unknown`,
-`?page=`, `?per_page=`.
+`?search=` (case-insensitive substring match on query text), `?page=`, `?per_page=`.
 
 ## Bonus items implemented
 
@@ -255,7 +286,10 @@ throughout this file.
 pytest
 ```
 
-21 tests: pure-function tests for the opportunity formula, agent tests against a fake
-Anthropic client (valid tool-call parsing + malformed-response fallback, no network calls),
-end-to-end API tests running the full pipeline in mock mode (including score history growing
-across rechecks), and an orchestrator test covering the score-history cap.
+31 tests: pure-function tests for the opportunity formula, agent tests against a fake
+Anthropic client (valid tool-call parsing + malformed-response fallback + citation-based
+visibility derivation, no network calls), end-to-end API tests running the full pipeline in
+mock mode (score history growing across rechecks, cited-domains/share-of-voice consistency,
+search filtering), an orchestrator test covering the score-history cap, and hand-crafted
+insights-aggregation tests pinning down the top-domains/brand-entities split and share-of-voice
+math precisely.

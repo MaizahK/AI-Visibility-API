@@ -80,7 +80,10 @@ def test_discovery_agent_falls_back_to_mock_on_malformed_response():
 
 
 def test_scoring_agent_parses_valid_tool_response():
-    payload = {"domain_visible": True, "visibility_position": 2, "reasoning": "Cited as an alternative."}
+    payload = {
+        "cited_domains": ["surferseo.com", "frase.io", "g2.com"],
+        "reasoning": "Cited as an alternative.",
+    }
     agent = _make_agent(
         VisibilityScoringAgent, lambda kwargs: _tool_use_response("emit_visibility", payload)
     )
@@ -89,9 +92,22 @@ def test_scoring_agent_parses_valid_tool_response():
     assert result == {
         "domain_visible": True,
         "visibility_position": 2,
+        "cited_domains": ["surferseo.com", "frase.io", "g2.com"],
         "reasoning": "Cited as an alternative.",
     }
     assert tokens == 150
+
+
+def test_scoring_agent_derives_not_visible_when_target_domain_absent():
+    payload = {"cited_domains": ["surferseo.com", "g2.com"], "reasoning": "Only competitors cited."}
+    agent = _make_agent(
+        VisibilityScoringAgent, lambda kwargs: _tool_use_response("emit_visibility", payload)
+    )
+    result, _tokens = agent.score_visibility(PROFILE, "Frase vs Surfer SEO", "comparison")
+
+    assert result["domain_visible"] is False
+    assert result["visibility_position"] is None
+    assert result["cited_domains"] == ["surferseo.com", "g2.com"]
 
 
 def test_scoring_agent_falls_back_to_mock_on_missing_tool_use():
@@ -100,6 +116,7 @@ def test_scoring_agent_falls_back_to_mock_on_missing_tool_use():
 
     assert tokens == 0
     assert "domain_visible" in result
+    assert "cited_domains" in result
     assert "[mock]" in result["reasoning"]
 
 
